@@ -1,4 +1,4 @@
-const CACHE = "morgenbrief-shell-v2";
+const CACHE = "morgenbrief-v3";
 const SHELL = [
   "./",
   "./index.html",

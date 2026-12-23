@@ -232,7 +232,58 @@ function persistPrefs(next) {
   writeJson(KEYS.prefs, next);
 }
 
-function articleCard(article) {
+const TOPIC_ICONS = {
+  wirtschaft: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 7h5v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  tech: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  nachrichten: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 12h17M12 3.5c2.6 2.6 2.6 14.4 0 17M12 3.5c-2.6 2.6-2.6 14.4 0 17" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
+  mode: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 5.6L20 11l-5.8 2.4L12 19l-2.2-5.6L4 11l5.8-2.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  fitness: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+};
+const DEFAULT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h8M8 12h8M8 15h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
+function topicAccentId(id) {
+  return TOPIC_ICONS[id] ? id : "custom";
+}
+
+function usefulSummary(article) {
+  if (!article.summary) return false;
+  const norm = (v) => String(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const t = norm(article.title), s = norm(article.summary);
+  return !(s === t || (s.length < t.length * 1.25 && (t.startsWith(s) || s.startsWith(t))));
+}
+
+function fallbackHtml(topicId, label) {
+  return '<div class="fallback" aria-hidden="true">' + (TOPIC_ICONS[topicId] || DEFAULT_ICON) + (label ? '<span>' + escapeHtml(label) + '</span>' : '') + '</div>';
+}
+
+function imageHtml(article, featured) {
+  const img = article.image ? safeUrl(article.image) : "#";
+  if (!article.image || img === "#") return fallbackHtml(article.topicId, featured ? article.source : "");
+  return '<img src="' + escapeHtml(img) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />' + fallbackHtml(article.topicId, featured ? article.source : "");
+}
+
+function articleCard(article, featured = false) {
+  const saved = state.bookmarks.some((item) => item.id === article.id);
+  const hasImage = Boolean(article.image) && safeUrl(article.image) !== "#";
+  return '<article class="card ' + (featured ? "card-featured" : "card-compact") + (hasImage ? " has-image" : " no-image") + '" data-topic="' + escapeHtml(topicAccentId(article.topicId)) + '">' +
+    (featured ? '<a href="' + escapeHtml(safeUrl(article.url)) + '" target="_blank" rel="noopener noreferrer" class="media media-hero" tabindex="-1" aria-hidden="true">' + imageHtml(article, true) + '</a>' : '') +
+    '<div class="card-body">' +
+      '<a href="' + escapeHtml(safeUrl(article.url)) + '" target="_blank" rel="noopener noreferrer" class="card-link">' +
+        '<div class="card-meta"><span class="source">' + escapeHtml(article.source) + '</span><span class="dot-sep">·</span><span>' + escapeHtml(formatArticleTime(article.publishedAt, state.now)) + '</span></div>' +
+        '<h3>' + escapeHtml(article.title) + '</h3>' +
+        (usefulSummary(article) ? '<p>' + escapeHtml(article.summary) + '</p>' : '') +
+      '</a>' +
+      '<button type="button" class="save-btn' + (saved ? " saved" : "") + '" data-bookmark="' + escapeHtml(article.id) + '" aria-pressed="' + saved + '">' +
+        (saved
+          ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z" fill="currentColor"/></svg>Gemerkt'
+          : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Merken') +
+      '</button>' +
+    '</div>' +
+    (!featured ? '<a href="' + escapeHtml(safeUrl(article.url)) + '" target="_blank" rel="noopener noreferrer" class="media media-thumb" tabindex="-1" aria-hidden="true">' + imageHtml(article, false) + '</a>' : '') +
+  '</article>';
+}
+
+function __unused_articleCard(article) {
   const saved = state.bookmarks.some((item) => item.id === article.id);
   return `
     <article class="card">
@@ -346,12 +397,12 @@ function render() {
       const open = Boolean(state.expanded[section.id]);
       const shown = open ? section.articles : section.articles.slice(0, PREVIEW_COUNT);
       return `
-        <section class="topic-section">
+        <section class="topic-section" data-topic="${escapeHtml(topicAccentId(section.id))}">
           <div class="section-head">
             <h2>${escapeHtml(topicTitle(section.id))}</h2>
             <span>${meldungenLabel(section.articles.length)}</span>
           </div>
-          ${shown.length ? shown.map(articleCard).join("") : `<p class="empty">Für dieses Thema liegen gerade keine Meldungen vor.</p>`}
+          ${shown.length ? shown.map((art, i) => articleCard(art, i === 0)).join("") : `<p class="empty">Für dieses Thema liegen gerade keine Meldungen vor.</p>`}
           ${section.articles.length > PREVIEW_COUNT
             ? `<button type="button" class="more-btn" data-expand="${escapeHtml(section.id)}">${open ? "Weniger anzeigen" : "Mehr anzeigen"}</button>`
             : ""}
@@ -360,13 +411,13 @@ function render() {
     }).join("");
   } else {
     main += `
-      <section class="topic-section">
+      <section class="topic-section" data-topic="${state.filter === "gespeichert" ? "saved" : escapeHtml(topicAccentId(state.filter))}">
         <div class="section-head">
           <h2>${state.filter === "gespeichert" ? "Gespeichert" : escapeHtml(topicTitle(state.filter))}</h2>
           <span>${meldungenLabel(articles.length)}</span>
         </div>
         ${articles.length
-          ? articles.map(articleCard).join("")
+          ? articles.map((art, i) => articleCard(art, i === 0 && state.filter !== "gespeichert")).join("")
           : `<p class="empty">${
               state.filter === "gespeichert"
                 ? "Noch nichts gemerkt. Tippe bei einem Artikel auf „Merken“."
@@ -378,30 +429,33 @@ function render() {
 
   document.getElementById("app").innerHTML = `
     <div class="app-shell">
-      <header class="masthead">
-        <div class="masthead-top">
-          <p class="kicker">Morgenbrief</p>
-          <div class="masthead-actions">
-            <button type="button" class="icon-btn" data-refresh="1" aria-label="Ausgabe aktualisieren" ${state.refreshing ? "disabled" : ""}>
-              <svg class="${state.refreshing ? "spin" : ""}" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20 12a8 8 0 1 1-2.2-5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
-                <path d="M20 5v5h-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path>
-              </svg>
-            </button>
-            <button type="button" class="icon-btn" data-toggle-theme="1" aria-label="${dark ? "Helles Design" : "Dunkles Design"}">
-              ${dark
-                ? `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"></circle><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M18 6l-1.3 1.3M7.3 16.7 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"></path></svg>`
-                : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5A7.5 7.5 0 1 0 19 15.2 6 6 0 0 1 15.5 4.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path></svg>`}
-            </button>
-          </div>
-        </div>
-        <h1>${greetingForHour(state.now.getHours())}</h1>
-        <p class="date-line">${formatGermanDate(state.now)}</p>
-        <div class="stand-row">
-          <p class="stand">${formatStand(standDate)}</p>
-          ${showOfflineHint ? `<span class="offline-hint">Offline-Ausgabe</span>` : ""}
+      <header class="topbar">
+        <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="kicker">Morgenbrief</span></div>
+        <div class="masthead-actions">
+          <button type="button" class="icon-btn" data-refresh="1" aria-label="Ausgabe aktualisieren" ${state.refreshing ? "disabled" : ""}>
+            <svg class="${state.refreshing ? "spin" : ""}" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.2-5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path>
+              <path d="M20 5v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" data-toggle-theme="1" aria-label="${dark ? "Helles Design" : "Dunkles Design"}">
+            ${dark
+              ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="1.9"></circle><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M18 6l-1.3 1.3M7.3 16.7 6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"></path></svg>'
+              : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 4.5A7.5 7.5 0 1 0 19 15.2 6 6 0 0 1 15.5 4.5Z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"></path></svg>'}
+          </button>
+          <button type="button" class="icon-btn" data-open-sheet="1" aria-label="Themen verwalten">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/></svg>
+          </button>
         </div>
       </header>
+      <div class="hero">
+        <p class="date-line">${formatGermanDate(state.now)}</p>
+        <h1>${greetingForHour(state.now.getHours())}</h1>
+        <div class="stand-row">
+          <p class="stand">${formatStand(standDate)}</p>
+          ${showOfflineHint ? '<span class="offline-hint">Offline-Ausgabe</span>' : ""}
+        </div>
+      </div>
       <nav class="pills" aria-label="Themenfilter">${pills}</nav>
       <main class="edition">${main}</main>
       <footer class="app-footer">
@@ -543,6 +597,14 @@ document.addEventListener("input", (event) => {
     if (event.target.name === "url") state.customUrl = event.target.value;
   }
 });
+
+document.addEventListener("error", (event) => {
+  const el = event.target;
+  if (el && el.tagName === "IMG" && el.closest(".media")) {
+    el.closest(".media").classList.add("is-fallback");
+    el.remove();
+  }
+}, true);
 
 function boot() {
   state.prefs = loadPrefs();
